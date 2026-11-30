@@ -370,6 +370,7 @@ RUN set -ex \
 # Install PostGIS and companion development extensions.
 ENV POSTGIS_GIT_HASH=30b59e253479cdd276d6c72fbb9c37ef3ddf49b4
 ENV H3_PG_GIT_HASH=f8868e05985a4f815cf70b4d136dff14c6b66e27
+ENV OGR_FDW_GIT_HASH=adaa6fc0ca1da8847f216f76899df3f731878e83
 ENV ADDRESS_STANDARDIZER_GIT_HASH=60ff28c2715bfd3a140f39d9cb2bba00a2a2ded2
 ENV POSTGIS_TIGER_GEOCODER_GIT_HASH=3f78cd7c15a318b21902cc92fde98102c57259d3
 
@@ -434,6 +435,14 @@ RUN set -ex \
         find /usr/src/h3-pg/build \( -path '*/test/log/*' -o -name 'regression.diffs' -o -name 'regression.out' -o -name 'regression.log' -o -name 'LastTest.log' \) -type f -print -exec sh -c 'echo "===== $1 ====="; cat "$1"' sh {} \; ; \
         exit 1; \
     fi \
+    # ogr_fdw from a pinned upstream revision.
+    && cd /usr/src/ \
+    && git clone https://github.com/pramsey/pgsql-ogr-fdw.git \
+    && cd pgsql-ogr-fdw \
+    && git checkout ${OGR_FDW_GIT_HASH} \
+    && git log -1 > /_pgis_ogr_fdw_last_commit.txt \
+    && make PG_CONFIG=/usr/lib/postgresql/$PG_MAJOR/bin/pg_config \
+    && make PG_CONFIG=/usr/lib/postgresql/$PG_MAJOR/bin/pg_config install \
     # address_standardizer from the latest main branch revision.
     && cd /usr/src/ \
     && git clone https://github.com/postgis/address_standardizer.git \
@@ -495,6 +504,14 @@ RUN set -ex \
         | grep -qx '1|Devonshire|Pl|02109' \
     && su postgres -c 'psql    -c "CREATE EXTENSION IF NOT EXISTS h3;"' \
     && su postgres -c 'psql    -c "CREATE EXTENSION IF NOT EXISTS h3_postgis;"' \
+    && su postgres -c 'psql -v ON_ERROR_STOP=1 -c "CREATE EXTENSION ogr_fdw;"' \
+    && su postgres -c 'psql -v ON_ERROR_STOP=1 -c "SELECT ogr_fdw_version();"' \
+    && printf '%s\n' 'id,name' '1,Alice' '2,Bob' > /tmp/ogr_fdw_smoke.csv \
+    && chmod a+r /tmp/ogr_fdw_smoke.csv \
+    && su postgres -c 'psql -v ON_ERROR_STOP=1 -c "CREATE SERVER ogr_fdw_smoke_server FOREIGN DATA WRAPPER ogr_fdw OPTIONS (datasource '\''/tmp/ogr_fdw_smoke.csv'\'', format '\''CSV'\'');"' \
+    && su postgres -c 'psql -v ON_ERROR_STOP=1 -c "CREATE FOREIGN TABLE ogr_fdw_smoke (id integer, name text) SERVER ogr_fdw_smoke_server OPTIONS (layer '\''ogr_fdw_smoke'\'');"' \
+    && su postgres -c "psql -v ON_ERROR_STOP=1 -tA -c \"SELECT string_agg(name, ',' ORDER BY id) FROM ogr_fdw_smoke;\"" \
+        | grep -qx 'Alice,Bob' \
     && su postgres -c 'psql -t -c "SELECT version();"' >> /_pgis_full_version.txt \
     && su postgres -c 'psql -t -c "SELECT PostGIS_Full_Version();"' >> /_pgis_full_version.txt \
     && su postgres -c 'psql -t -c "\dx"' >> /_pgis_full_version.txt \
