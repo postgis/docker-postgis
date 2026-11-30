@@ -298,7 +298,7 @@ jobs:
     permissions:
       contents: read
     needs: [setup, test-published-images]
-    if: ${{ needs.setup.outputs.SHOULD_PUBLISH == 'true' }}
+    if: ${{ needs.setup.outputs.SHOULD_PUBLISH == 'true' && inputs.variant == 'default' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
