@@ -1,0 +1,16 @@
+name: Docker PostGIS master refresh
+permissions:
+  contents: read
+on:
+  schedule:
+    - cron: '15 21 * * 1'
+  workflow_dispatch:
+concurrency:
+  group: scheduled-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    uses: ./.github/workflows/publish-images.yml
+    with:
+      variant: master
+    secrets: inherit
