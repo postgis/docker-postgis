@@ -27,7 +27,7 @@ Starting with PostGIS 3.7, `address_standardizer` and `postgis_tiger_geocoder` a
 
 Unless `-e POSTGRES_DB` is passed to the container at startup time, this database will be named after the admin user (either `postgres` or the user specified with `-e POSTGRES_USER`). If you would prefer to use the older template database mechanism for enabling PostGIS, the image also provides a PostGIS-enabled template database called `template_postgis`.
 
-## Versions (2026-11-30)
+## Versions (2026-12-01)
 
 Published tags contain both `linux/amd64` and `linux/arm64` images. PostgreSQL 14–19 have PostGIS 3.7 tags; the development `-master` tags are available for PostgreSQL 16–19:
 
