@@ -81,12 +81,12 @@ function build_matrix_tags() {
     postgresMajor="${version%%-*}"
     if [ "$variant" = "alpine" ]; then
         tags+=("${version}-alpine" "${version}-${osLabel}")
-        if [[ "$patchVersion" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+        if [[ "$patchVersion" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             tags+=("${postgresMajor}-${patchVersion}-alpine${osLabel#alpine}")
         fi
     else
         tags+=("${version}" "${version}-${osLabel}")
-        if [[ "$patchVersion" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+        if [[ "$patchVersion" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             tags+=("${postgresMajor}-${patchVersion}-${osLabel}")
             if [ "$version" = "$latestVersion" ]; then
                 tags+=("latest")
@@ -211,6 +211,10 @@ for version in "${versions[@]}"; do
     then
         echo "SKIP debian version";
         matrixSkipped+=("postgres: ${postgresVersion}, postgis: ${postgisVersion}, variant: default - Reason: placeholder (Debian package not available)")
+        if [ "$fullMatrixUpdate" = false ] && grep -Fq "postgres: '${postgresVersion}', postgis: '${postgisVersion}'" "$matrixFile"; then
+            echo "ERROR: targeted update would replace a scheduled Debian image with a placeholder; regenerate the full matrix and review the target removal." >&2
+            exit 1
+        fi
         # debain version not found;
         echo " # placeholder Dockerfile"                                         > "$version/Dockerfile"
         echo " # Debian version of postgis $postgisFullVersion is not detected!">> "$version/Dockerfile"

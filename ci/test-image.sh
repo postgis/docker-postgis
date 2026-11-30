@@ -23,12 +23,10 @@ if [[ -z "$image_tag" ]]; then
   die "Usage: ci/test-image.sh <image-tag>" 2
 fi
 
-# Local development: auto-update official-images checkout (CI handles this via workflow)
+# Local development: reuse an existing official-images checkout without resetting user state.
 if [[ "${GITHUB_ACTIONS:-}" != "true" ]]; then
   if [[ -d "${official_images_dir}/.git" ]]; then
-    log_info "Local run: updating ./${official_images_dir}..."
-    git -C "$official_images_dir" fetch origin master
-    git -C "$official_images_dir" reset --hard origin/master
+    log_info "Local run: using existing ./${official_images_dir} checkout as-is."
   elif [[ ! -d "$official_images_dir" ]]; then
     log_info "Local run: cloning docker-library/official-images..."
     git clone --depth 1 https://github.com/docker-library/official-images.git "${official_images_dir}"

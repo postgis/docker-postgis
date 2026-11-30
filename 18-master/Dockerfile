@@ -467,6 +467,7 @@ RUN set -ex \
     && projsync --system-directory --file us_noaa_eshpgn \
     && projsync --system-directory --file us_noaa_prvi \
     && projsync --system-directory --file us_noaa_wmhpgn \
+    && projsync --system-directory --file de_adv_BETA2007.tif \
 # Regression checks.
     && mkdir /tempdb \
     && chown -R postgres:postgres /tempdb \
@@ -509,7 +510,7 @@ RUN set -ex \
     && printf '%s\n' 'id,name' '1,Alice' '2,Bob' > /tmp/ogr_fdw_smoke.csv \
     && chmod a+r /tmp/ogr_fdw_smoke.csv \
     && su postgres -c 'psql -v ON_ERROR_STOP=1 -c "CREATE SERVER ogr_fdw_smoke_server FOREIGN DATA WRAPPER ogr_fdw OPTIONS (datasource '\''/tmp/ogr_fdw_smoke.csv'\'', format '\''CSV'\'');"' \
-    && su postgres -c 'psql -v ON_ERROR_STOP=1 -c "CREATE FOREIGN TABLE ogr_fdw_smoke (id integer, name text) SERVER ogr_fdw_smoke_server OPTIONS (layer '\''ogr_fdw_smoke'\'');"' \
+    && su postgres -c 'psql -v ON_ERROR_STOP=1 -c "CREATE FOREIGN TABLE ogr_fdw_smoke (id text, name text) SERVER ogr_fdw_smoke_server OPTIONS (layer '\''ogr_fdw_smoke'\'');"' \
     && su postgres -c "psql -v ON_ERROR_STOP=1 -tA -c \"SELECT string_agg(name, ',' ORDER BY id) FROM ogr_fdw_smoke;\"" \
         | grep -qx 'Alice,Bob' \
     && su postgres -c 'psql -t -c "SELECT version();"' >> /_pgis_full_version.txt \
