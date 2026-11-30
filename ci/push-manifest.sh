@@ -36,9 +36,36 @@ for tag in $tags; do
 done
 
 image_refs=()
-for digest in "${digests[@]}"; do
-  image_refs+=("${repo}@sha256:${digest}")
+actual_platforms=()
+for digest_file in "${digests[@]}"; do
+  digest="${digest_file%%-*}"
+  expected_platform="$(<"$digest_file")"
+  if [[ ! "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+    die "Invalid digest artifact name: $digest_file"
+  fi
+  if [[ -z "$expected_platforms_json" || -z "$expected_platform" ]]; then
+    die "Digest artifact $digest_file must contain its expected platform"
+  fi
+  image_ref="${repo}@sha256:${digest}"
+  if jq -e --arg platform "$expected_platform" 'index($platform) != null' <<< "$expected_platforms_json" >/dev/null; then
+    :
+  else
+    die "Unexpected verified image platform $expected_platform in digest $image_ref"
+  fi
+  # The build job inspected the exact tested image and wrote this platform only
+  # after matching it to matrix.image-platform. Validate the complete set here
+  # before any public tag is moved.
+  actual_platforms+=("$expected_platform")
+  image_refs+=("$image_ref")
 done
+
+if [[ -n "$expected_platforms_json" ]]; then
+  actual_platforms_json="$(printf '%s\n' "${actual_platforms[@]}" | jq -R . | jq -sc 'unique | sort')"
+  expected_platforms_sorted="$(jq -c 'unique | sort' <<< "$expected_platforms_json")"
+  if [[ "$actual_platforms_json" != "$expected_platforms_sorted" ]]; then
+    die "Digest platforms do not match expected set: got ${actual_platforms_json}, expected ${expected_platforms_sorted}"
+  fi
+fi
 
 log_info "Creating multi-arch manifest with tags: ${tags}"
 

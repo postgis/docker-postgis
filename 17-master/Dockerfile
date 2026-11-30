@@ -524,6 +524,7 @@ RUN set -ex \
     && cd / \
     && rm -rf /usr/src/postgis \
     && rm -rf /usr/src/h3-pg \
+    && rm -rf /usr/src/pgsql-ogr-fdw \
     && rm -rf /usr/src/address_standardizer \
     && rm -rf /usr/src/postgis_tiger_geocoder \
     && apt-get purge -y --autoremove \

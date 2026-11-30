@@ -319,6 +319,13 @@ if [ "$fullMatrixUpdate" = true ]; then
     } > "$matrixFile"
 else
     echo "Preserving ${matrixFile}; run ./update.sh with no version arguments to regenerate the full CI matrix."
+    for entry in "${matrixEntries[@]}"; do
+        if ! grep -Fqx "$entry" "$matrixFile"; then
+            echo "ERROR: targeted update changed matrix tags; regenerate the full CI matrix with ./update.sh" >&2
+            echo "  expected entry: $entry" >&2
+            exit 1
+        fi
+    done
 fi
 
 echo "|-------------------------|"

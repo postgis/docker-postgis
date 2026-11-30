@@ -61,7 +61,7 @@ size="$(wc -c < "$readme_path" | tr -d '[:space:]')"
 
 if [[ "$size" -ge "$DOCKERHUB_CHAR_LIMIT" ]]; then
   repo="${GITHUB_REPO:-${GITHUB_REPOSITORY:-unknown/unknown}}"
-  warning_text=$'Note: the description for this image is longer than the Hub length limit of 25000, so has been trimmed. The full description can be found at\n"https://github.com/'"${repo}"$'/README.md"'
+  warning_text=$'Note: the description for this image is longer than the Hub length limit of 25000, so has been trimmed. The full description can be found at\n"https://github.com/'"${repo}"$'/blob/master/README.md"'
 
   start_block="${warning_text}"$'\n\n'
   end_block=$'\n...\n'"${warning_text}"$'\n'
