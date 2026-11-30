@@ -26,9 +26,28 @@ Starting with PostGIS 3.7, `address_standardizer` and `postgis_tiger_geocoder` a
 
 Unless `-e POSTGRES_DB` is passed to the container at startup time, this database will be named after the admin user (either `postgres` or the user specified with `-e POSTGRES_USER`). If you would prefer to use the older template database mechanism for enabling PostGIS, the image also provides a PostGIS-enabled template database called `template_postgis`.
 
-## Versions (2026-11-20)
+## Versions (2026-11-30)
 
-Supported architecture: `amd64` (x86-64)
+Published tags contain both `linux/amd64` and `linux/arm64` images. PostgreSQL 14–19 use these tags:
+
+| Tag pattern | Contents | Architectures |
+| --- | --- | --- |
+| `<pg>-3.7` | Debian PostGIS 3.7 | `linux/amd64`, `linux/arm64` |
+| `<pg>-3.7-alpine` | Alpine PostGIS 3.7 | `linux/amd64`, `linux/arm64` |
+| `<pg>-master` | Development builds | `linux/amd64`, `linux/arm64` when both native builds pass |
+| `latest` | Alias for `18-3.7` | `linux/amd64`, `linux/arm64` |
+
+Debian and Alpine variants use distinct tags. `latest` tracks the Debian variant of `18-3.7`.
+
+The publishing workflow builds and tests each architecture on its native runner, pushes only untagged image digests, and creates or updates a tag only after it has both architecture digests. A failed architecture therefore leaves the existing tag unchanged. To add another architecture, add its native runner label and OCI platform once to `ARCHITECTURES_JSON` in `.github/workflows/publish-images.yml`; the build matrix and manifest verification both read that list. The workflow does not use QEMU.
+
+To build an image and run the official-images tests locally, use the repository Makefile. The CI workflow runs this test on both native architectures before creating a multi-platform tag. These are the commands used for local validation:
+
+```sh
+VERSION=18-3.7 VARIANT=default make test
+VERSION=18-3.7 VARIANT=alpine make test
+VERSION=19-3.7 VARIANT=default make test
+```
 
 Recommended version for new users:
 
