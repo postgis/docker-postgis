@@ -4,8 +4,10 @@ set -Eeuo pipefail
 
 cd "$(dirname "$(readlink -f "$BASH_SOURCE")")"
 
+fullMatrixUpdate=false
 versions=( "$@" )
 if [ ${#versions[@]} -eq 0 ]; then
+	fullMatrixUpdate=true
 	versions=( */Dockerfile )
 fi
 versions=( "${versions[@]%/Dockerfile}" )
@@ -27,6 +29,7 @@ IFS=$'\n'; versions=( $(echo "${versions[*]}" | sort -V) ); unset IFS
 
 defaultAlpinenSuite='3.24'
 defaultDebianSuite='trixie-slim'
+latestVersion="${LATEST_VERSION:-18-3.7}"
 declare -A debianSuite=(
     # https://github.com/docker-library/postgres/issues/582
     [14]='trixie-slim'
@@ -50,6 +53,49 @@ declare -A postgisDebPkgNameVersionSuffixes=(
 )
 
 packagesBase='http://apt.postgresql.org/pub/repos/apt/dists/'
+matrixFile="matrix.yml"
+matrixEntries=()
+matrixSkipped=()
+
+function matrix_quote() {
+    printf "%s" "$1" | sed "s/'/''/g"
+}
+
+function add_matrix_entry() {
+    local postgres="$1"
+    local postgis="$2"
+    local variant="$3"
+    local tags="$4"
+
+    matrixEntries+=("  - { postgres: '$(matrix_quote "$postgres")', postgis: '$(matrix_quote "$postgis")', variant: '$(matrix_quote "$variant")', tags: '$(matrix_quote "$tags")' }")
+}
+
+function build_matrix_tags() {
+    local version="$1"
+    local variant="$2"
+    local osLabel="$3"
+    local patchVersion="$4"
+    local postgresMajor
+    local tags=()
+
+    postgresMajor="${version%%-*}"
+    if [ "$variant" = "alpine" ]; then
+        tags+=("${version}-alpine" "${version}-${osLabel}")
+        if [[ "$patchVersion" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            tags+=("${postgresMajor}-${patchVersion}-alpine${osLabel#alpine}")
+        fi
+    else
+        tags+=("${version}" "${version}-${osLabel}")
+        if [[ "$patchVersion" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            tags+=("${postgresMajor}-${patchVersion}-${osLabel}")
+            if [ "$version" = "$latestVersion" ]; then
+                tags+=("latest")
+            fi
+        fi
+    fi
+
+    printf '%s ' "${tags[@]}" | sed 's/[[:space:]]$//'
+}
 
 cgalGitBranch='6.2.x-branch'
 cgalGitHash="$(git ls-remote https://github.com/CGAL/cgal.git "heads/${cgalGitBranch}" | awk '{ print $1}')"
@@ -57,8 +103,9 @@ sfcgalGitHash="$(git ls-remote https://gitlab.com/SFCGAL/SFCGAL.git heads/master
 projGitHash="$(git ls-remote https://github.com/OSGeo/PROJ.git heads/master | awk '{ print $1}')"
 gdalGitHash="$(git ls-remote https://github.com/OSGeo/gdal.git refs/heads/master | grep '\srefs/heads/master' | awk '{ print $1}')"
 geosGitHash="$(git ls-remote https://github.com/libgeos/geos.git heads/main | awk '{ print $1}')"
-postgisGitHash="$(git ls-remote https://github.com/postgis/postgis.git heads/master | awk '{ print $1}')"
+postgisGitHash="${POSTGIS_GIT_HASH:-$(git ls-remote https://github.com/postgis/postgis.git heads/master | awk '{ print $1}')}"
 h3PgGitHash="$(git ls-remote https://github.com/postgis/h3-pg.git heads/main | awk '{ print $1}')"
+ogrFdwGitHash="$(git ls-remote https://github.com/pramsey/pgsql-ogr-fdw.git heads/master | awk '{ print $1}')"
 addressStandardizerGitHash="$(git ls-remote https://github.com/postgis/address_standardizer.git heads/main | awk '{ print $1}')"
 postgisTigerGeocoderGitHash="$(git ls-remote https://github.com/postgis/postgis_tiger_geocoder.git heads/main | awk '{ print $1}')"
 
@@ -73,61 +120,8 @@ function version_reverse_sort() {
     sed -r "s/([0-9]+\.[0-9]+\.[0-9]+$)/\1\.9991/" | sort -Vr | sed s/\.9991$//
 }
 
-api_preference="github"
-function fetch_postgis_versions() {
-    # get all postgis versions from github
-    local REPO="postgis/postgis"
-    local PER_PAGE=100 # You can ask for up to 100 results per page
-    local page=1
-    postgis_all_v3_versions=""
-
-    while true; do
-        local response
-        if [ "$api_preference" == "github" ]; then
-            response=$(curl --silent "https://api.github.com/repos/$REPO/tags?per_page=$PER_PAGE&page=$page") || {
-                echo "Failed to fetch postgis_versions from api.github.com/repos/$REPO/tags"
-                return 1
-            }
-        elif [ "$api_preference" == "osgeo" ]; then
-            response=$(curl --silent "https://git.osgeo.org/gitea/api/v1/repos/${REPO}/tags?page=$page&limit=$PER_PAGE") || {
-                echo "Failed to fetch postgis_versions from git.osgeo.org/gitea/api/v1/repos/${REPO}/tags"
-                return 1
-            }
-        fi
-
-        # Check for rate limit exceeded error - related to api.github.com
-        if echo "$response" | grep -q "API rate limit exceeded"; then
-            echo "Error: API rate limit exceeded!"
-            echo "$response"
-            exit 1
-        fi
-
-        # Extract tag names from the JSON response
-        local tags
-        tags=$(echo "$response" | grep -Po '"name":\s*"\K[^"]+' || true)
-        local count
-        count=$(echo "$tags" | sed '/^$/d' | wc -l)
-
-        if ((count == 0)); then
-            break
-        fi
-
-        if ((page > 12)); then
-            echo "Too many pages: ${page} - exiting; unexpected and something is wrong!"
-            exit 1
-        fi
-
-        postgis_all_v3_versions+=" $tags"
-
-        ((page++))
-    done
-}
-
-fetch_postgis_versions || {
-    echo "Error fetching postgis versions! Maybe network or server error!"
-    exit 1
-}
-
+# Read release tags from Git directly; API requests are rate-limited in shared CI networks.
+postgis_all_v3_versions="$(git ls-remote --tags --refs https://github.com/postgis/postgis.git 'refs/tags/3.*' | awk '{ sub("refs/tags/", "", $2); print $2 }' | version_reverse_sort)"
 # Keep 3.* versions only
 postgis_all_v3_versions=$(echo "$postgis_all_v3_versions" | sed '/^$/d' | grep '^3\.' | version_reverse_sort)
 postgis_all_v3_versions_array_string=$(echo "$postgis_all_v3_versions" | tr '\n' ' ')
@@ -216,6 +210,11 @@ for version in "${versions[@]}"; do
     if [ -z "$postgisFullVersion" ]
     then
         echo "SKIP debian version";
+        matrixSkipped+=("postgres: ${postgresVersion}, postgis: ${postgisVersion}, variant: default - Reason: placeholder (Debian package not available)")
+        if [ "$fullMatrixUpdate" = false ] && grep -Fq "postgres: '${postgresVersion}', postgis: '${postgisVersion}'" "$matrixFile"; then
+            echo "ERROR: targeted update would replace a scheduled Debian image with a placeholder; regenerate the full matrix and review the target removal." >&2
+            exit 1
+        fi
         # debain version not found;
         echo " # placeholder Dockerfile"                                         > "$version/Dockerfile"
         echo " # Debian version of postgis $postgisFullVersion is not detected!">> "$version/Dockerfile"
@@ -242,10 +241,16 @@ for version in "${versions[@]}"; do
             else
               cat Dockerfile.template        > "$version/Dockerfile"
             fi
-            sed -i 's/%%TXT_AUTOGENERATED%%/'"$autogenerated"'/g; s/%%PG_MAJOR%%/'$postgresVersion'/g; s/%%POSTGIS_MAJOR%%/'$postgisMajor'/g; s/%%POSTGIS_VERSION%%/'$postgisFullVersion'/g; s/%%CGAL_GIT_BRANCH%%/'"$cgalGitBranch"'/g; s/%%POSTGIS_GIT_HASH%%/'$postgisGitHash'/g; s/%%H3_PG_GIT_HASH%%/'$h3PgGitHash'/g; s/%%ADDRESS_STANDARDIZER_GIT_HASH%%/'$addressStandardizerGitHash'/g; s/%%POSTGIS_TIGER_GEOCODER_GIT_HASH%%/'$postgisTigerGeocoderGitHash'/g; s/%%CGAL_GIT_HASH%%/'$cgalGitHash'/g; s/%%SFCGAL_GIT_HASH%%/'$sfcgalGitHash'/g; s/%%PROJ_GIT_HASH%%/'$projGitHash'/g; s/%%GDAL_GIT_HASH%%/'$gdalGitHash'/g; s/%%GEOS_GIT_HASH%%/'$geosGitHash'/g; s/%%BOOST_VERSION%%/'"$boostVersion"'/g; s/%%BOOST_CHRONO_VERSION%%/'"$boostChronoVersion"'/g; s/%%DEBIAN_VERSION%%/'"$suite"'/g;' "$version/Dockerfile"
+            sed -i 's/%%TXT_AUTOGENERATED%%/'"$autogenerated"'/g; s/%%PG_MAJOR%%/'$postgresVersion'/g; s/%%POSTGIS_MAJOR%%/'$postgisMajor'/g; s/%%POSTGIS_VERSION%%/'$postgisFullVersion'/g; s/%%CGAL_GIT_BRANCH%%/'"$cgalGitBranch"'/g; s/%%POSTGIS_GIT_HASH%%/'$postgisGitHash'/g; s/%%H3_PG_GIT_HASH%%/'$h3PgGitHash'/g; s/%%OGR_FDW_GIT_HASH%%/'$ogrFdwGitHash'/g; s/%%ADDRESS_STANDARDIZER_GIT_HASH%%/'$addressStandardizerGitHash'/g; s/%%POSTGIS_TIGER_GEOCODER_GIT_HASH%%/'$postgisTigerGeocoderGitHash'/g; s/%%CGAL_GIT_HASH%%/'$cgalGitHash'/g; s/%%SFCGAL_GIT_HASH%%/'$sfcgalGitHash'/g; s/%%PROJ_GIT_HASH%%/'$projGitHash'/g; s/%%GDAL_GIT_HASH%%/'$gdalGitHash'/g; s/%%GEOS_GIT_HASH%%/'$geosGitHash'/g; s/%%BOOST_VERSION%%/'"$boostVersion"'/g; s/%%BOOST_CHRONO_VERSION%%/'"$boostChronoVersion"'/g; s/%%DEBIAN_VERSION%%/'"$suite"'/g;' "$version/Dockerfile"
 
             echo "| [postgis/postgis:${version}](${dockerhublink}${version}) | [Dockerfile](${githubrepolink}/${version}/Dockerfile) | debian:${suite} | ${postgresVersion} | ${postgisDocSrc} |" >> _dockerlists_${optimized}.md
         )
+        if [ "master" == "$postgisVersion" ]; then
+            add_matrix_entry "$postgresVersion" "$postgisVersion" "default" "$version"
+        else
+            debianTags="$(build_matrix_tags "$version" "default" "$suite" "${postgisFullVersion%%+*}")"
+            add_matrix_entry "$postgresVersion" "$postgisVersion" "default" "$debianTags"
+        fi
     fi
 
     if [ "master" == "$postgisVersion" ]; then
@@ -294,8 +299,38 @@ for version in "${versions[@]}"; do
 
             echo "| [postgis/postgis:${version}-${variant}](${dockerhublink}${version}-${variant}) | [Dockerfile](${githubrepolink}/${version}/${variant}/Dockerfile) | alpine:${defaultAlpinenSuite} | ${postgresVersion} | ${postgisDocSrc} |" >> _dockerlists_${optimized}.md
         )
+        alpineTags="$(build_matrix_tags "$version" "$variant" "alpine${defaultAlpinenSuite}" "$srcVersion")"
+        add_matrix_entry "$postgresVersion" "$postgisVersion" "$variant" "$alpineTags"
     done
 done
+
+if [ "$fullMatrixUpdate" = true ]; then
+    {
+        echo "# ============================================================================="
+        echo "# WARNING: AUTOMATICALLY GENERATED by ./update.sh - DO NOT EDIT MANUALLY!"
+        echo "# Used by: .github/workflows/publish-images.yml"
+        echo "# ============================================================================="
+        echo
+        if [ "${#matrixSkipped[@]}" -gt 0 ]; then
+            echo "# --- Placeholder/skipped combinations (NOT included in build target list) ---"
+            for skipped in "${matrixSkipped[@]}"; do
+                echo "# - ${skipped}"
+            done
+            echo
+        fi
+        echo "build_targets:"
+        printf '%s\n' "${matrixEntries[@]}"
+    } > "$matrixFile"
+else
+    echo "Preserving ${matrixFile}; run ./update.sh with no version arguments to regenerate the full CI matrix."
+    for entry in "${matrixEntries[@]}"; do
+        if ! grep -Fqx "$entry" "$matrixFile"; then
+            echo "ERROR: targeted update changed matrix tags; regenerate the full CI matrix with ./update.sh" >&2
+            echo "  expected entry: $entry" >&2
+            exit 1
+        fi
+    done
+fi
 
 echo "|-------------------------|"
 echo "|-   Generated images    -|"

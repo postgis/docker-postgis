@@ -114,8 +114,8 @@ RUN set -ex \
 # CGAL and SFCGAL.
 ARG CGAL_GIT_BRANCH
 ENV CGAL_GIT_BRANCH=${CGAL_GIT_BRANCH}
-ENV CGAL_GIT_HASH=5c8ab47e7593c0684cc58697f712e26941275695
-ENV SFCGAL_GIT_HASH=6d4465a79314aafcac973d64a9375532cab6ab4f
+ENV CGAL_GIT_HASH=7e75d4d3102fa16d7e298e21ae00138080116891
+ENV SFCGAL_GIT_HASH=824e844a624ca3001d52ba6541e33fb2921c9ac6
 RUN set -ex \
     && mkdir -p /usr/src \
     && cd /usr/src \
@@ -149,7 +149,7 @@ RUN set -ex \
     && rm -fr /usr/src/cgal
 
 # PROJ.
-ENV PROJ_GIT_HASH=5e7a7e024969d9de9e03991a2a9585df833a1f43
+ENV PROJ_GIT_HASH=49126777922b2e39859930d549575245451f26a9
 RUN set -ex \
     && cd /usr/src \
     && git clone https://github.com/OSGeo/PROJ.git \
@@ -182,7 +182,7 @@ RUN set -ex \
     && rm -fr /usr/src/PROJ
 
 # GEOS.
-ENV GEOS_GIT_HASH=35fa80c99e8db5738f06163082caa49fc7c2ee3d
+ENV GEOS_GIT_HASH=ee031d02de2e8105b47f321a9989913f60388838
 RUN set -ex \
     && cd /usr/src \
     && git clone https://github.com/libgeos/geos.git \
@@ -198,7 +198,7 @@ RUN set -ex \
     && rm -fr /usr/src/geos
 
 # GDAL.
-ENV GDAL_GIT_HASH=8a556e7b81aab50ec6612b47499ffbe942aa3a71
+ENV GDAL_GIT_HASH=92efe385040845f5cea42b4222a165ee959732a1
 RUN set -ex \
     && cd /usr/src \
     && git clone https://github.com/OSGeo/gdal.git \
@@ -345,11 +345,11 @@ COPY --from=builder /usr/local /usr/local
 
 ARG CGAL_GIT_BRANCH
 ENV CGAL_GIT_BRANCH=${CGAL_GIT_BRANCH}
-ENV CGAL_GIT_HASH=5c8ab47e7593c0684cc58697f712e26941275695
-ENV SFCGAL_GIT_HASH=6d4465a79314aafcac973d64a9375532cab6ab4f
-ENV PROJ_GIT_HASH=5e7a7e024969d9de9e03991a2a9585df833a1f43
-ENV GEOS_GIT_HASH=35fa80c99e8db5738f06163082caa49fc7c2ee3d
-ENV GDAL_GIT_HASH=8a556e7b81aab50ec6612b47499ffbe942aa3a71
+ENV CGAL_GIT_HASH=7e75d4d3102fa16d7e298e21ae00138080116891
+ENV SFCGAL_GIT_HASH=824e844a624ca3001d52ba6541e33fb2921c9ac6
+ENV PROJ_GIT_HASH=49126777922b2e39859930d549575245451f26a9
+ENV GEOS_GIT_HASH=ee031d02de2e8105b47f321a9989913f60388838
+ENV GDAL_GIT_HASH=92efe385040845f5cea42b4222a165ee959732a1
 
 # Minimal command-line smoke test (fail fast).
 RUN set -ex \
@@ -369,8 +369,9 @@ RUN set -ex \
 
 # Install PostGIS and companion development extensions.
 ENV POSTGIS_GIT_HASH=58fb58832c49c47cf5834f71eaec7e5dea49631f
-ENV H3_PG_GIT_HASH=f960a574eab6aebd186dedff6204711c21742f12
-ENV ADDRESS_STANDARDIZER_GIT_HASH=ba9a26a013f23908657bb26574ae436b11d4b811
+ENV H3_PG_GIT_HASH=f8868e05985a4f815cf70b4d136dff14c6b66e27
+ENV OGR_FDW_GIT_HASH=adaa6fc0ca1da8847f216f76899df3f731878e83
+ENV ADDRESS_STANDARDIZER_GIT_HASH=60ff28c2715bfd3a140f39d9cb2bba00a2a2ded2
 ENV POSTGIS_TIGER_GEOCODER_GIT_HASH=3f78cd7c15a318b21902cc92fde98102c57259d3
 
 RUN set -ex \
@@ -434,6 +435,14 @@ RUN set -ex \
         find /usr/src/h3-pg/build \( -path '*/test/log/*' -o -name 'regression.diffs' -o -name 'regression.out' -o -name 'regression.log' -o -name 'LastTest.log' \) -type f -print -exec sh -c 'echo "===== $1 ====="; cat "$1"' sh {} \; ; \
         exit 1; \
     fi \
+    # ogr_fdw from a pinned upstream revision.
+    && cd /usr/src/ \
+    && git clone https://github.com/pramsey/pgsql-ogr-fdw.git \
+    && cd pgsql-ogr-fdw \
+    && git checkout ${OGR_FDW_GIT_HASH} \
+    && git log -1 > /_pgis_ogr_fdw_last_commit.txt \
+    && make PG_CONFIG=/usr/lib/postgresql/$PG_MAJOR/bin/pg_config \
+    && make PG_CONFIG=/usr/lib/postgresql/$PG_MAJOR/bin/pg_config install \
     # address_standardizer from the latest main branch revision.
     && cd /usr/src/ \
     && git clone https://github.com/postgis/address_standardizer.git \
@@ -458,6 +467,7 @@ RUN set -ex \
     && projsync --system-directory --file us_noaa_eshpgn \
     && projsync --system-directory --file us_noaa_prvi \
     && projsync --system-directory --file us_noaa_wmhpgn \
+    && projsync --system-directory --file de_adv_BETA2007.tif \
 # Regression checks.
     && mkdir /tempdb \
     && chown -R postgres:postgres /tempdb \
@@ -495,6 +505,14 @@ RUN set -ex \
         | grep -qx '1|Devonshire|Pl|02109' \
     && su postgres -c 'psql    -c "CREATE EXTENSION IF NOT EXISTS h3;"' \
     && su postgres -c 'psql    -c "CREATE EXTENSION IF NOT EXISTS h3_postgis;"' \
+    && su postgres -c 'psql -v ON_ERROR_STOP=1 -c "CREATE EXTENSION ogr_fdw;"' \
+    && su postgres -c 'psql -v ON_ERROR_STOP=1 -c "SELECT ogr_fdw_version();"' \
+    && printf '%s\n' 'id,name' '1,Alice' '2,Bob' > /tmp/ogr_fdw_smoke.csv \
+    && chmod a+r /tmp/ogr_fdw_smoke.csv \
+    && su postgres -c 'psql -v ON_ERROR_STOP=1 -c "CREATE SERVER ogr_fdw_smoke_server FOREIGN DATA WRAPPER ogr_fdw OPTIONS (datasource '\''/tmp/ogr_fdw_smoke.csv'\'', format '\''CSV'\'');"' \
+    && su postgres -c 'psql -v ON_ERROR_STOP=1 -c "CREATE FOREIGN TABLE ogr_fdw_smoke (id text, name text) SERVER ogr_fdw_smoke_server OPTIONS (layer '\''ogr_fdw_smoke'\'');"' \
+    && su postgres -c "psql -v ON_ERROR_STOP=1 -tA -c \"SELECT string_agg(name, ',' ORDER BY id) FROM ogr_fdw_smoke;\"" \
+        | grep -qx 'Alice,Bob' \
     && su postgres -c 'psql -t -c "SELECT version();"' >> /_pgis_full_version.txt \
     && su postgres -c 'psql -t -c "SELECT PostGIS_Full_Version();"' >> /_pgis_full_version.txt \
     && su postgres -c 'psql -t -c "\dx"' >> /_pgis_full_version.txt \
@@ -507,6 +525,7 @@ RUN set -ex \
     && cd / \
     && rm -rf /usr/src/postgis \
     && rm -rf /usr/src/h3-pg \
+    && rm -rf /usr/src/pgsql-ogr-fdw \
     && rm -rf /usr/src/address_standardizer \
     && rm -rf /usr/src/postgis_tiger_geocoder \
     && apt-get purge -y --autoremove \

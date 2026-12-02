@@ -1,144 +1,27 @@
+# Push and pull-request validation shares one caller for the three independent image sets.
 name: Docker PostGIS CI
-
+permissions:
+  contents: read
 on:
   push:
   pull_request:
-  schedule:
-    - cron: '15 5 * * 1'
-
-defaults:
-  run:
-    shell: bash
-
+  workflow_dispatch:
+concurrency:
+  group: validation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-
-  make-docker-images:
-    strategy:
-      matrix:
-        runner-platform: ['ubuntu-24.04', 'ubuntu-24.04-arm']
-        postgres: [14, 15, 16, 17, 18, 19]
-        postgis: ['3.7']
-        variant: [default, alpine]
-        include:
-          - postgres: 16
-            postgis: master
-            variant: default
-            runner-platform: 'ubuntu-24.04'
-          - postgres: 17
-            postgis: master
-            variant: default
-            runner-platform: 'ubuntu-24.04'
-          - postgres: 18
-            postgis: master
-            variant: default
-            runner-platform: 'ubuntu-24.04'
-          - postgres: 19
-            postgis: master
-            variant: default
-            runner-platform: 'ubuntu-24.04'
-          - postgres: 16
-            postgis: master
-            variant: default
-            runner-platform: 'ubuntu-24.04-arm'
-          - postgres: 17
-            postgis: master
-            variant: default
-            runner-platform: 'ubuntu-24.04-arm'
-          - postgres: 18
-            postgis: master
-            variant: default
-            runner-platform: 'ubuntu-24.04-arm'
-          - postgres: 19
-            postgis: master
-            variant: default
-            runner-platform: 'ubuntu-24.04-arm'
-
-    name: ${{ matrix.postgres }}-${{ matrix.postgis }}-${{ matrix.variant }} ${{ matrix.runner-platform }} - Build Docker image
-    runs-on: ${{ matrix.runner-platform }}
-    # Non-stable builds (PostGIS master, any alpha/beta/rc of PostgreSQL or PostGIS) must not fail the workflow.
-    # Note: env is not available here, and contains() is a case-insensitive substring match.
-    continue-on-error: >-
-      ${{ matrix.postgis == 'master'
-          || contains(format('{0}-{1}', matrix.postgres, matrix.postgis), 'alpha')
-          || contains(format('{0}-{1}', matrix.postgres, matrix.postgis), 'beta')
-          || contains(format('{0}-{1}', matrix.postgres, matrix.postgis), 'rc') }}
-    env:
-      VERSION: ${{ matrix.postgres }}-${{ matrix.postgis }}
-      VARIANT: ${{ matrix.variant }}
-      DOCKER_APT_PKG_VER: '5:29.8.2-1~ubuntu.24.04~noble'
-
-    steps:
-    - name: Install/config specific version of Docker packages
-      run: |
-        echo "***** Removing any currently installed conflicting packages..."
-        for pkg in docker.io docker-doc docker-compose docker-compose-v2 podman-docker containerd runc; do sudo apt-get remove $pkg; done
-        echo "***** Setting up Docker's APT repo..."
-        sudo apt-get update
-        sudo apt-get install ca-certificates curl
-        sudo install -m 0755 -d /etc/apt/keyrings
-        sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-        sudo chmod a+r /etc/apt/keyrings/docker.asc
-        echo \
-          "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu \
-          $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}") stable" | \
-          sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
-          sudo apt-get update
-        echo "*****  Check available docker-ce versions ."
-        sudo apt policy docker-ce
-        echo "***** Installing Docker packages..."
-        sudo apt-get install docker-ce=${{ env.DOCKER_APT_PKG_VER }} docker-ce-cli=${{ env.DOCKER_APT_PKG_VER }} containerd.io docker-buildx-plugin docker-compose-plugin
-        echo "***** Verifying initial Docker installation..."
-        docker run hello-world
-        echo "***** Displaying Docker information..."
-        docker info
-        echo "***** Configuring Docker for containerd image store and builder keepStorage..."
-        echo "{ \"features\": { \"containerd-snapshotter\": true }}" | sudo tee /etc/docker/daemon.json
-        echo $'{
-          "features": {
-            "containerd-snapshotter": true
-          },
-          "builder": {
-            "gc": {
-              "defaultKeepStorage": "20GB",
-              "enabled": true
-            }
-          }
-        }' | sudo tee /etc/docker/daemon.json
-        sudo systemctl restart docker
-        docker info -f '{{ .DriverStatus }}'
-
-    - name: Load binfmt platforms for QEMU
-      run: |
-        docker run --privileged --rm tonistiigi/binfmt --install all
-        docker images --tree
-
-    - name: Checkout source
-      uses: actions/checkout@v7
-
-    - name: Check base image platform for ${{ env.VERSION }} ${{ env.VARIANT }}
-      # Docker silently falls back to a "compatible" platform (e.g. linux/arm/v7 on an arm64 host)
-      # when the base image has no manifest for the native platform. Fail early instead.
-      run: |
-        if [[ "$VARIANT" == "alpine" ]]; then
-          .github/scripts/check-base-image-platform.sh "$VERSION/alpine/Dockerfile"
-        else
-          .github/scripts/check-base-image-platform.sh "$VERSION/Dockerfile"
-        fi
-
-    - name: Build docker image for ${{ env.VERSION }} ${{ env.VARIANT }}
-      run: make test
-
-    - name: Login to dockerhub
-      uses: docker/login-action@v4
-      if: ${{ (github.repository == 'postgis/docker-postgis') && (github.ref == 'refs/heads/master') && (github.event_name != 'pull_request') }}
-      with:
-        username: ${{ secrets.DOCKERHUB_USERNAME }}
-        password: ${{ secrets.DOCKERHUB_ACCESS_TOKEN }}
-
-    - name: Push docker image to dockerhub
-      # !!!! ONLY push the images when built on ubuntu-24.04 x86 runner for now, NOT for ubuntu-24.04-arm runners
-      if: ${{ (github.repository == 'postgis/docker-postgis') && (github.ref == 'refs/heads/master') && (github.event_name != 'pull_request') && ( matrix.runner-platform == 'ubuntu-24.04' ) }}
-      env:
-        DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-        DOCKERHUB_ACCESS_TOKEN: ${{ secrets.DOCKERHUB_ACCESS_TOKEN }}
-      run: make push
+  debian:
+    uses: ./.github/workflows/publish-images.yml
+    with:
+      variant: default
+    secrets: inherit
+  alpine:
+    uses: ./.github/workflows/publish-images.yml
+    with:
+      variant: alpine
+    secrets: inherit
+  master:
+    uses: ./.github/workflows/publish-images.yml
+    with:
+      variant: master
+    secrets: inherit
