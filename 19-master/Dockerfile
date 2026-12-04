@@ -70,6 +70,7 @@ RUN set -ex \
       libtool \
       libxml2-dev \
       make \
+      nlohmann-json3-dev \
       pkg-config \
       protobuf-c-compiler \
       xsltproc \
@@ -92,30 +93,11 @@ ARG DOCKER_CMAKE_BUILD_TYPE
 ENV DOCKER_CMAKE_BUILD_TYPE=${DOCKER_CMAKE_BUILD_TYPE}
 ENV DOCKER_ENABLE_IPO=${DOCKER_ENABLE_IPO}
 
-# nlohmann/json - header-only library for SFCGAL (with CMake support)
-RUN set -ex \
-    && mkdir -p /usr/src \
-    && cd /usr/src \
-    # Fetch the latest nlohmann/json release because SFCGAL needs its CMake package.
-    && NLOHMANN_JSON_VERSION=$(curl -s https://api.github.com/repos/nlohmann/json/releases/latest | grep '"tag_name":' | sed -E 's/.*"v([^"]+)".*/\1/') \
-    && echo "Installing nlohmann/json version: ${NLOHMANN_JSON_VERSION}" \
-    # Use the full source archive; the single-header package has no CMake config.
-    && curl -L "https://github.com/nlohmann/json/archive/refs/tags/v${NLOHMANN_JSON_VERSION}.tar.gz" -o nlohmann-json.tar.gz \
-    && tar -xzf nlohmann-json.tar.gz \
-    && cd "json-${NLOHMANN_JSON_VERSION}" \
-    && mkdir build \
-    && cd build \
-    && cmake .. -DCMAKE_BUILD_TYPE=${DOCKER_CMAKE_BUILD_TYPE} -DJSON_BuildTests=OFF \
-    && make install \
-    && cd /usr/src \
-    && rm -rf "json-${NLOHMANN_JSON_VERSION}" nlohmann-json.tar.gz \
-    && echo "nlohmann/json ${NLOHMANN_JSON_VERSION} installed with CMake support" > /_pgis_nlohmann_json_version.txt
-
 # CGAL and SFCGAL.
 ARG CGAL_GIT_BRANCH
 ENV CGAL_GIT_BRANCH=${CGAL_GIT_BRANCH}
-ENV CGAL_GIT_HASH=5c8ab47e7593c0684cc58697f712e26941275695
-ENV SFCGAL_GIT_HASH=6d4465a79314aafcac973d64a9375532cab6ab4f
+ENV CGAL_GIT_HASH=7e75d4d3102fa16d7e298e21ae00138080116891
+ENV SFCGAL_GIT_HASH=e614d5fb628b348a6e8cf14efed6124c1ce94975
 RUN set -ex \
     && mkdir -p /usr/src \
     && cd /usr/src \
@@ -149,7 +131,7 @@ RUN set -ex \
     && rm -fr /usr/src/cgal
 
 # PROJ.
-ENV PROJ_GIT_HASH=5e7a7e024969d9de9e03991a2a9585df833a1f43
+ENV PROJ_GIT_HASH=4065e3538281763ec1c0f3aa3390fddf1625b116
 RUN set -ex \
     && cd /usr/src \
     && git clone https://github.com/OSGeo/PROJ.git \
@@ -182,7 +164,7 @@ RUN set -ex \
     && rm -fr /usr/src/PROJ
 
 # GEOS.
-ENV GEOS_GIT_HASH=35fa80c99e8db5738f06163082caa49fc7c2ee3d
+ENV GEOS_GIT_HASH=d5ee0c43eeeb6a577900e840b5a92ce07be4ebde
 RUN set -ex \
     && cd /usr/src \
     && git clone https://github.com/libgeos/geos.git \
@@ -198,7 +180,7 @@ RUN set -ex \
     && rm -fr /usr/src/geos
 
 # GDAL.
-ENV GDAL_GIT_HASH=8a556e7b81aab50ec6612b47499ffbe942aa3a71
+ENV GDAL_GIT_HASH=25b8361d578c4e362d07206df84b783ca076ab60
 RUN set -ex \
     && cd /usr/src \
     && git clone https://github.com/OSGeo/gdal.git \
@@ -345,11 +327,11 @@ COPY --from=builder /usr/local /usr/local
 
 ARG CGAL_GIT_BRANCH
 ENV CGAL_GIT_BRANCH=${CGAL_GIT_BRANCH}
-ENV CGAL_GIT_HASH=5c8ab47e7593c0684cc58697f712e26941275695
-ENV SFCGAL_GIT_HASH=6d4465a79314aafcac973d64a9375532cab6ab4f
-ENV PROJ_GIT_HASH=5e7a7e024969d9de9e03991a2a9585df833a1f43
-ENV GEOS_GIT_HASH=35fa80c99e8db5738f06163082caa49fc7c2ee3d
-ENV GDAL_GIT_HASH=8a556e7b81aab50ec6612b47499ffbe942aa3a71
+ENV CGAL_GIT_HASH=7e75d4d3102fa16d7e298e21ae00138080116891
+ENV SFCGAL_GIT_HASH=e614d5fb628b348a6e8cf14efed6124c1ce94975
+ENV PROJ_GIT_HASH=4065e3538281763ec1c0f3aa3390fddf1625b116
+ENV GEOS_GIT_HASH=d5ee0c43eeeb6a577900e840b5a92ce07be4ebde
+ENV GDAL_GIT_HASH=25b8361d578c4e362d07206df84b783ca076ab60
 
 # Minimal command-line smoke test (fail fast).
 RUN set -ex \
@@ -368,9 +350,9 @@ RUN set -ex \
             || echo "ogr2ogr missing PostgreSQL driver" && exit 1
 
 # Install PostGIS and companion development extensions.
-ENV POSTGIS_GIT_HASH=58fb58832c49c47cf5834f71eaec7e5dea49631f
-ENV H3_PG_GIT_HASH=f960a574eab6aebd186dedff6204711c21742f12
-ENV ADDRESS_STANDARDIZER_GIT_HASH=ba9a26a013f23908657bb26574ae436b11d4b811
+ENV POSTGIS_GIT_HASH=f0c36041c09aa76a782ef88eaec4c588564eb0af
+ENV H3_PG_GIT_HASH=f8868e05985a4f815cf70b4d136dff14c6b66e27
+ENV ADDRESS_STANDARDIZER_GIT_HASH=28462ec884fd5bcec373e3852d9717fe2eb63ff3
 ENV POSTGIS_TIGER_GEOCODER_GIT_HASH=3f78cd7c15a318b21902cc92fde98102c57259d3
 
 RUN set -ex \
